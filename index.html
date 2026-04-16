@@ -1,0 +1,295 @@
+<!DOCTYPE html>
+<html>
+<head>
+<meta charset="UTF-8">
+
+<!-- 🔥 Google Search Console 認証 -->
+<meta name="google-site-verification" content="O6cdaYh736nUSy9ygXP-aRFkLT0NsbLLat19cBgBlvw" />
+
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<meta name="description" content="シンプルなオセロゲーム。AI対戦・スマホ対応・ブラウザで遊べる">
+
+<title>オセロゲーム</title>
+
+<style>
+body{
+ background:black;
+ text-align:center;
+ color:#0f0;
+ font-family:monospace;
+}
+canvas{
+ background:#070;
+ border:3px solid #0f0;
+}
+</style>
+</head>
+
+<body>
+
+<h1>オセロ</h1>
+<canvas id="c" width="400" height="450"></canvas>
+
+<script>
+const c=document.getElementById("c");
+const ctx=c.getContext("2d");
+
+let state="menu";
+let board;
+let turn=1;
+
+/* ===== 音 ===== */
+let audioCtx=new (window.AudioContext||window.webkitAudioContext)();
+
+function tone(f,d=100,vol=0.05){
+ let o=audioCtx.createOscillator();
+ let g=audioCtx.createGain();
+ o.type="square";
+ o.frequency.value=f;
+ g.gain.value=vol;
+ o.connect(g);
+ g.connect(audioCtx.destination);
+ o.start();
+ setTimeout(()=>o.stop(),d);
+}
+
+/* ===== BGM ===== */
+let bgm=[262,330,392,330,262,294,330,262];
+let bgmI=0;
+let bgmTimer=null;
+
+function startBGM(){
+ stopBGM();
+ bgmTimer=setInterval(()=>{
+  if(state!="game") return;
+  tone(bgm[bgmI%bgm.length],120,0.03);
+  bgmI++;
+ },180);
+}
+
+function stopBGM(){
+ if(bgmTimer){
+  clearInterval(bgmTimer);
+  bgmTimer=null;
+ }
+}
+
+/* ===== 振動 ===== */
+function vibrate(ms){
+ if(navigator.vibrate) navigator.vibrate(ms);
+}
+
+/* ===== 初期化 ===== */
+function start(){
+ board=Array.from({length:8},()=>Array(8).fill(0));
+ board[3][3]=-1;
+ board[3][4]=1;
+ board[4][3]=1;
+ board[4][4]=-1;
+ turn=1;
+ state="game";
+ startBGM();
+}
+
+/* ===== 判定 ===== */
+function canPut(x,y,p){
+ if(board[y][x]!=0)return false;
+
+ let dx=[-1,-1,-1,0,0,1,1,1];
+ let dy=[-1,0,1,-1,1,-1,0,1];
+
+ for(let d=0;d<8;d++){
+  let nx=x+dx[d],ny=y+dy[d];
+  let ok=false;
+
+  while(nx>=0&&ny>=0&&nx<8&&ny<8){
+   if(board[ny][nx]==-p) ok=true;
+   else if(board[ny][nx]==p&&ok) return true;
+   else break;
+   nx+=dx[d]; ny+=dy[d];
+  }
+ }
+ return false;
+}
+
+/* ===== 置く ===== */
+function put(x,y,p){
+ board[y][x]=p;
+
+ let dx=[-1,-1,-1,0,0,1,1,1];
+ let dy=[-1,0,1,-1,1,-1,0,1];
+
+ for(let d=0;d<8;d++){
+  let nx=x+dx[d],ny=y+dy[d];
+  let list=[];
+
+  while(nx>=0&&ny>=0&&nx<8&&ny<8&&board[ny][nx]==-p){
+   list.push([nx,ny]);
+   nx+=dx[d]; ny+=dy[d];
+  }
+
+  if(nx>=0&&ny>=0&&nx<8&&ny<8&&board[ny][nx]==p){
+   for(let [a,b] of list){
+    board[b][a]=p;
+   }
+  }
+ }
+
+ tone(600,80);
+ vibrate(30);
+}
+
+/* ===== AI ===== */
+function ai(){
+ let moves=[];
+ for(let y=0;y<8;y++){
+  for(let x=0;x<8;x++){
+   if(canPut(x,y,-1)) moves.push([x,y]);
+  }
+ }
+
+ if(moves.length){
+  let [x,y]=moves[Math.floor(Math.random()*moves.length)];
+  put(x,y,-1);
+  tone(200,100);
+  vibrate(50);
+ }
+}
+
+/* ===== パス ===== */
+function hasMove(p){
+ for(let y=0;y<8;y++)
+ for(let x=0;x<8;x++)
+  if(canPut(x,y,p)) return true;
+ return false;
+}
+
+/* ===== 勝敗 ===== */
+let result="";
+
+function checkEnd(){
+ if(hasMove(1)||hasMove(-1)) return;
+
+ let b=0,w=0;
+ for(let y=0;y<8;y++){
+  for(let x=0;x<8;x++){
+   if(board[y][x]==1)b++;
+   if(board[y][x]==-1)w++;
+  }
+ }
+
+ if(b>w) result="黒の勝ち";
+ else if(w>b) result="白の勝ち";
+ else result="引き分け";
+
+ stopBGM();
+ vibrate([100,50,100]);
+ state="result";
+}
+
+/* ===== 描画 ===== */
+function draw(){
+ ctx.clearRect(0,0,400,450);
+
+ if(state=="menu"){
+  stopBGM();
+  ctx.fillStyle="#0f0";
+  ctx.font="28px monospace";
+  ctx.fillText("オセロ",160,180);
+  ctx.font="18px monospace";
+  ctx.fillText("クリックでスタート",110,250);
+  return;
+ }
+
+ if(state=="result"){
+  ctx.fillStyle="#0f0";
+  ctx.font="28px monospace";
+  ctx.fillText("結果",170,150);
+  ctx.fillText(result,140,220);
+  ctx.font="18px monospace";
+  ctx.fillText("クリックで戻る",120,300);
+  return;
+ }
+
+ ctx.fillStyle="#070";
+ ctx.fillRect(0,0,400,400);
+
+ for(let y=0;y<8;y++){
+  for(let x=0;x<8;x++){
+   ctx.strokeStyle="#0f0";
+   ctx.strokeRect(x*50,y*50,50,50);
+
+   if(canPut(x,y,turn)){
+    ctx.fillStyle="rgba(255,255,0,0.3)";
+    ctx.beginPath();
+    ctx.arc(x*50+25,y*50+25,8,0,Math.PI*2);
+    ctx.fill();
+   }
+
+   if(board[y][x]==1){
+    ctx.fillStyle="black";
+    ctx.beginPath();
+    ctx.arc(x*50+25,y*50+25,20,0,Math.PI*2);
+    ctx.fill();
+   }
+
+   if(board[y][x]==-1){
+    ctx.fillStyle="white";
+    ctx.beginPath();
+    ctx.arc(x*50+25,y*50+25,20,0,Math.PI*2);
+    ctx.fill();
+   }
+  }
+ }
+
+ ctx.fillStyle="#0f0";
+ ctx.fillText("黒:あなた 白:AI",10,420);
+
+ if(!hasMove(turn)){
+  ctx.fillText("パス",170,420);
+  turn=-turn;
+  setTimeout(()=>ai(),300);
+ }
+
+ checkEnd();
+}
+
+/* ===== 操作 ===== */
+c.addEventListener("click",(e)=>{
+ let r=c.getBoundingClientRect();
+ let x=Math.floor((e.clientX-r.left)/50);
+ let y=Math.floor((e.clientY-r.top)/50);
+
+ if(state=="menu"){
+  start();
+  return;
+ }
+
+ if(state=="result"){
+  state="menu";
+  return;
+ }
+
+ if(state=="game"){
+  if(turn==1 && canPut(x,y,1)){
+   put(x,y,1);
+   turn=-1;
+
+   setTimeout(()=>{
+    ai();
+    turn=1;
+   },200);
+  }
+ }
+});
+
+/* ===== loop ===== */
+function loop(){
+ draw();
+ requestAnimationFrame(loop);
+}
+loop();
+</script>
+
+</body>
+</html>
